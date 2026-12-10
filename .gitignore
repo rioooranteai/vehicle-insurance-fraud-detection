@@ -10,6 +10,7 @@
 # Mengabaikan direktori lingkungan virtual
 venv/
 myenv/
+env/
 
 # Mengabaikan file dan direktori konfigurasi IDE
 .idea/
