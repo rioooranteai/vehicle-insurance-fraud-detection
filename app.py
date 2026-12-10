@@ -5,36 +5,15 @@ import pickle
 # Set page configuration
 st.set_page_config(page_title="Vehicle Insurance Fraud Detection", page_icon="🚗")
 
-# Load model
-with open('model/model_extra.pkl', 'rb') as file:
-    model = pickle.load(file)
+# Load model (trained by train_app_model.py)
+@st.cache_resource
+def load_model():
+    with open("model/fraud_model.pkl", "rb") as file:
+        return pickle.load(file)
 
-# Mapping dictionaries
-month_mapping = {
-    'Jan': 0, 'Feb': 1, 'Mar': 2, 'Apr': 3, 'May': 4, 'Jun': 5,
-    'Jul': 6, 'Aug': 7, 'Sep': 8, 'Oct': 9, 'Nov': 10, 'Dec': 11
-}
 
-day_of_week_mapping = {
-    'Monday': 0, 'Tuesday': 1, 'Wednesday': 2, 'Thursday': 3,
-    'Friday': 4, 'Saturday': 5, 'Sunday': 6
-}
-
-day_of_week_claimed_mapping = {
-    'Monday': 1, 'Tuesday': 2, 'Wednesday': 3, 'Thursday': 4,
-    'Friday': 5, 'Saturday': 6, 'Sunday': 7
-}
-
-days_policy_claim_mapping = {
-    'none': 0,
-    '8 to 15': 1,
-    '15 to 30': 2,
-    'more than 30': 3
-}
-
-gender_mapping = {
-    'Female': 0, 'Male': 1
-}
+model = load_model()
+BASE_FRAUD_RATE = 0.06  # share of fraudulent claims in the training data
 
 # Menampilkan judul aplikasi
 st.title("🚗 Vehicle Insurance Claim Fraud Detection")
@@ -71,42 +50,44 @@ By understanding the nature and impact of vehicle insurance claim fraud, we can 
 """)
 
 # Sidebar for user input
-st.sidebar.header("Input Parameters for Fraud Detection")
-st.sidebar.markdown("Please provide the following details to help us detect potential fraud in vehicle insurance claims:")
+st.sidebar.header("Claim Details")
+st.sidebar.markdown("Fill in the claim below to estimate how likely it is to be fraudulent.")
 
-# User input
-policy_type_utility_liability = st.sidebar.selectbox("Policy Type Utility - Liability", ["Yes", "No"], help="Type of policy, specifically utility and liability policies. The type of policy can influence fraud tendencies.")
-month = st.sidebar.selectbox("Month of Incident", list(month_mapping.keys()), help="Month when the incident or claim occurred. This can help identify seasonal patterns in fraud cases.")
-day_of_week = st.sidebar.selectbox("Day of Week of Incident", list(day_of_week_mapping.keys()), help="Day of the week when the incident occurred. The date of the incident can reveal fraud patterns.")
-day_of_week_claimed = st.sidebar.selectbox("Day of Week Claimed", list(day_of_week_claimed_mapping.keys()), help="Day of the week when the claim was filed. This can be used to see if claims are filed more frequently on certain days.")
-age = st.sidebar.slider("Age", 18, 59, help="Age of the policyholder or those involved in the incident. Age can provide indications about claim patterns.")
-week_of_month = st.sidebar.slider("Week of Month of Incident", 1, 5, help="Week of the month when the incident occurred. This can show if there are specific patterns in the week of the month when fraud occurs.")
-week_of_month_claimed = st.sidebar.slider("Week of Month Claimed", 1, 5, help="Week of the month when the claim was filed. Similar to WeekOfMonth, but for filed claims.")
-deductible = st.sidebar.selectbox("Deductible", [300, 400, 500, 700], help="Deductible amount for the insurance policy. The deductible can influence the likelihood of fraud.")
-number_of_cars = st.sidebar.slider("Number of Cars", 1, 5, help="Number of cars involved in the incident. The number of cars can be an indicator of the scale of the incident.")
-days_policy_claim = st.sidebar.selectbox("Day Policy Claim", list(days_policy_claim_mapping.keys()), help="Day when the policy claim was made. This can help identify patterns in claim filing.")
-gender = st.sidebar.selectbox("Gender", list(gender_mapping.keys()), help="Gender of the policyholder. Gender can sometimes influence the likelihood of fraud.")
+fault = st.sidebar.selectbox("Fault", ["Policy Holder", "Third Party"], help="Who was at fault in the accident. This is the strongest signal in the data: almost all fraud cases are claims where the policy holder was at fault.")
+base_policy = st.sidebar.selectbox("Base Policy", ["Collision", "Liability", "All Perils"], help="Coverage type. Liability-only policies have very few fraud cases.")
+vehicle_category = st.sidebar.selectbox("Vehicle Category", ["Sedan", "Sport", "Utility"])
+vehicle_price = st.sidebar.selectbox("Vehicle Price", ["less than 20000", "20000 to 29000", "30000 to 39000", "40000 to 59000", "60000 to 69000", "more than 69000"], index=1)
+age_of_vehicle = st.sidebar.selectbox("Age of Vehicle", ["new", "2 years", "3 years", "4 years", "5 years", "6 years", "7 years", "more than 7"], index=6)
+past_claims = st.sidebar.selectbox("Past Number of Claims", ["none", "1", "2 to 4", "more than 4"], help="Claims the policy holder filed before this one.")
+address_change = st.sidebar.selectbox("Address Change Before Claim", ["no change", "under 6 months", "1 year", "2 to 3 years", "4 to 8 years"], help="How long before the claim the policy holder changed address.")
+deductible = st.sidebar.selectbox("Deductible", [300, 400, 500, 700], index=1)
+police_report = st.sidebar.selectbox("Police Report Filed", ["No", "Yes"])
+agent_type = st.sidebar.selectbox("Agent Type", ["External", "Internal"])
 
-# Preprocess input
-input_data = {
-    'PolicyType_Utility - Liability': 1 if policy_type_utility_liability == "Yes" else 0,
-    'Month': month_mapping[month],
-    'DayOfWeek': day_of_week_mapping[day_of_week],
-    'DayOfWeekClaimed': day_of_week_claimed_mapping[day_of_week_claimed],
-    'Age': age,
-    'WeekOfMonth': week_of_month,
-    'WeekOfMonthClaimed': week_of_month_claimed,
-    'Deductible': deductible,
-    'NumberOfCars': number_of_cars,
-    'Days_Policy_Claim': days_policy_claim_mapping[days_policy_claim],
-    'Sex_Male': gender_mapping[gender]
-}
+input_df = pd.DataFrame([{
+    "Fault": fault,
+    "BasePolicy": base_policy,
+    "VehicleCategory": vehicle_category,
+    "AddressChange_Claim": address_change,
+    "PastNumberOfClaims": past_claims,
+    "AgeOfVehicle": age_of_vehicle,
+    "VehiclePrice": vehicle_price,
+    "PoliceReportFiled": police_report,
+    "AgentType": agent_type,
+    "Deductible": deductible,
+}])
 
-# Convert to DataFrame
-input_df = pd.DataFrame([input_data])
-
-# Sidebar for prediction result
+# Prediction
 if st.sidebar.button("Predict"):
-    prediction = model.predict(input_df)
+    score = model.predict_proba(input_df)[0, 1]
     st.sidebar.markdown("### Prediction Result")
-    st.sidebar.write("Prediction: ", "🚨 Fraud" if prediction[0] == 1 else "✅ Not Fraud")
+    if score >= 0.5:
+        st.sidebar.error(f"🚨 Flag for review (risk score {score:.2f})")
+    else:
+        st.sidebar.success(f"✅ Low risk (risk score {score:.2f})")
+    st.sidebar.caption(
+        f"The model is trained with balanced class weights, so the score is a ranking, not a probability. "
+        f"Only about {BASE_FRAUD_RATE:.0%} of claims are fraudulent. At this cut-off the model catches "
+        "about 9 in 10 fraud cases, but most flagged claims will still turn out to be genuine. "
+        "Use it to prioritise investigation, not to decide a claim."
+    )
